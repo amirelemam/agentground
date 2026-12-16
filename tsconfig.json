@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ES2023",
+    "strict": true,
+    "outDir": "dist/server",
+    "rootDir": "src/server",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["src/server"]
+}
