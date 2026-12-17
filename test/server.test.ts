@@ -16,7 +16,7 @@ describe('createServer', () => {
     writeFileSync(path.join(dir, 'index.html'), html);
     mkdirSync(path.join(dir, 'assets'));
     writeFileSync(path.join(dir, 'assets', 'app.js'), js);
-    app = createServer(dir);
+    app = createServer(dir, 'test-token', mkdtempSync(path.join(tmpdir(), 'agentground-data-')));
   });
 
   it('serves index.html at /', async () => {
@@ -42,7 +42,7 @@ describe('createServer', () => {
     const dir = path.join(mkdtempSync(path.join(tmpdir(), 'agentground-')), '.cache', 'web');
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'index.html'), html);
-    const res = await request(createServer(dir)).get('/deep/route');
+    const res = await request(createServer(dir, 'test-token', mkdtempSync(path.join(tmpdir(), 'agentground-data-')))).get('/deep/route');
     expect(res.status).toBe(200);
     expect(res.text).toBe(html);
   });

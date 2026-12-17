@@ -4,5 +4,5 @@
     "noEmit": true,
     "rootDir": ".."
   },
-  "include": ["../test", "../src/server"]
+  "include": ["../test", "../src/server", "../src/core"]
 }

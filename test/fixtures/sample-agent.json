@@ -1,0 +1,14 @@
+{
+  "name": "Sample agent",
+  "description": "One input of each type and one step",
+  "model": "anthropic-sonnet-5-5",
+  "system": "You are helpful.",
+  "inputs": [
+    { "id": "topic", "label": "Topic", "type": "string", "required": true, "default": "cats" },
+    { "id": "notes", "type": "text" },
+    { "id": "count", "type": "number", "default": 3 },
+    { "id": "formal", "type": "boolean" },
+    { "id": "tone", "type": "select", "options": ["friendly", "stern"], "default": "friendly" }
+  ],
+  "steps": [{ "id": "write", "prompt": "Write about the topic." }]
+}
