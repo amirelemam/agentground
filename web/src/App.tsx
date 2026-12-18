@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { agentSchema, inputsSchema, type InputDef } from '../../src/core/agent';
-import { defaultValues, reconcileValues, type Values } from '../../src/core/inputs';
+import { reconcileValues, type Values } from '../../src/core/inputs';
 import { call, token, type ApiError } from './api';
 import AgentEditor, { type Issue } from './AgentEditor';
-import InputsPanel from './InputsPanel';
+import type { RunResult } from '../../src/core/run';
+import RunView from './RunView';
 
 type Loaded = { id: string; text: string };
 type Dropped = { path: string; reason: string };
@@ -23,6 +24,18 @@ function parseInputs(text: string): InputDef[] | null {
   return result.success ? result.data : null;
 }
 
+function parseTextValues(text: string): Values {
+  const parsed = parseJson(text);
+  if ('error' in parsed || typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) return {};
+  const raw = (parsed.value as Record<string, unknown>).values;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const out: Values = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+  }
+  return out;
+}
+
 const errorText = (e: unknown) => (e as ApiError).error ?? String(e);
 
 export default function App() {
@@ -31,11 +44,12 @@ export default function App() {
   const [savedText, setSavedText] = useState('');
   const [touched, setTouched] = useState(false);
   const [saveTried, setSaveTried] = useState(false);
-  const [values, setValues] = useState<Values>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; dropped: Dropped[] } | null>(null);
   const [startup, setStartup] = useState<'loading' | 'dialog' | 'done'>('loading');
   const [last, setLast] = useState<Loaded | null>(null);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<RunResult | null>(null);
   const started = useRef(false);
 
   const parsed = useMemo(() => {
@@ -59,15 +73,14 @@ export default function App() {
     parsed.jsonError !== null || parsed.issues.some((i) => i.path === '' || (!saveTried && i.path === 'model'));
 
   const load = (loaded: Loaded, isTouched: boolean, saved: string) => {
-    const inputs = parseInputs(loaded.text);
     setId(loaded.id);
     setText(loaded.text);
     setSavedText(saved);
     setTouched(isTouched);
     setSaveTried(false);
-    setValues(inputs ? defaultValues({ inputs }) : {});
     setNotice(null);
     setError(null);
+    setResult(null);
   };
 
   const createNew = async () => {
@@ -104,8 +117,17 @@ export default function App() {
   const onType = (next: string) => {
     setText(next);
     setTouched(true);
-    const inputs = parseInputs(next);
-    if (inputs) setValues((v) => reconcileValues({ inputs }, v));
+  };
+
+  const inputs = parseInputs(text);
+  const textValues = parseTextValues(text);
+  const values = inputs ? reconcileValues({ inputs }, textValues) : {};
+  const setValues = (next: Values) => {
+    const obj = parseJson(text);
+    if ('error' in obj || typeof obj.value !== 'object' || obj.value === null || Array.isArray(obj.value)) return;
+    const declared = new Set((inputs ?? []).map((i) => i.id));
+    const kept = Object.fromEntries(Object.entries(textValues).filter(([k]) => !declared.has(k)));
+    onType(JSON.stringify({ ...obj.value, values: { ...kept, ...next } }, null, 2));
   };
 
   const onNew = async () => {
@@ -131,7 +153,25 @@ export default function App() {
     }
   };
 
-  const inputs = parseInputs(text);
+  const onRun = async () => {
+    if (!id) return;
+    if (!modelOk) {
+      setSaveTried(true);
+      return;
+    }
+    setRunning(true);
+    setResult(null);
+    setError(null);
+    try {
+      setResult(await call<RunResult>('POST', '/api/run', { id, text, values }));
+      setSavedText(text);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const btn = 'rounded border border-gray-700 px-2 py-1 text-sm disabled:opacity-40';
 
   return (
@@ -163,13 +203,14 @@ export default function App() {
         <>
           <header className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-            <button className={btn} disabled={!touched} onClick={onNew}>
+            <button className={btn} disabled={!touched || running} onClick={onNew}>
               New
             </button>
-            <label className={`${btn} cursor-pointer`}>
+            <label className={`${btn} cursor-pointer ${running ? 'opacity-40' : ''}`}>
               Open
               <input
                 type="file"
+                disabled={running}
                 accept=".json,application/json"
                 className="hidden"
                 onChange={async (e) => {
@@ -197,14 +238,9 @@ export default function App() {
                 Save
               </button>
               <button
-                className="rounded border border-green-600 bg-green-700 px-2 py-1 text-sm text-white"
-                onClick={() => {
-                  if (!modelOk) {
-                    setSaveTried(true);
-                    return;
-                  }
-                  setNotice({ message: 'Run is not available yet (milestone 3).', dropped: [] });
-                }}
+                className="rounded border border-green-600 bg-green-700 px-2 py-1 text-sm text-white disabled:opacity-40"
+                disabled={running}
+                onClick={onRun}
               >
                 Run
               </button>
@@ -230,8 +266,9 @@ export default function App() {
               )}
             </div>
           )}
-          <AgentEditor text={text} onChange={onType} generic={generic} issues={shownIssues} />
-          <InputsPanel inputs={inputs} values={values} setValues={setValues} />
+          <AgentEditor text={text} onChange={onType} generic={generic} issues={shownIssues} values={values} setValues={setValues} />
+          {running && <p className="mt-4 text-sm text-gray-400">Running...</p>}
+          {result && <RunView result={result} />}
         </>
       )}
       {startup === 'loading' && error && <p className="text-red-400">{error}</p>}

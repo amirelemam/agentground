@@ -33,7 +33,7 @@ describe('agentSchema', () => {
     expect(issuePaths({ model: 'x', name: 'a'.repeat(101) })).toEqual(['name']);
   });
 
-  it.each(['1x', 'a-b'])('rejects input id %s', (id) => {
+  it.each(['1x', 'a b', '-a'])('rejects input id %s', (id) => {
     expect(issuePaths({ model: 'x', inputs: [{ id, type: 'string' }] })).toEqual(['inputs.0.id']);
   });
 
@@ -76,6 +76,22 @@ describe('agentSchema', () => {
   });
 });
 
+describe('id pattern', () => {
+  const withInput = (id: string) => ({ model: 'x', inputs: [{ id, type: 'string' }] });
+  const message = (id: string) => {
+    const r = agentSchema.safeParse(withInput(id));
+    return r.success ? null : r.error.issues[0]!.message;
+  };
+
+  it('accepts a hyphenated id', () => {
+    expect(agentSchema.safeParse(withInput('a-coffee-shop')).success).toBe(true);
+  });
+
+  it.each(['a coffee shop', '1x'])('rejects %j with the hyphen-aware message', (id) => {
+    expect(message(id)).toBe('must contain only letters, numbers, hyphens and underscores (no spaces), and not start with a number');
+  });
+});
+
 describe('sanitizeAgent', () => {
   const ok = (raw: unknown) => {
     const r = sanitizeAgent(raw);
@@ -87,6 +103,12 @@ describe('sanitizeAgent', () => {
     const r = ok({ model: 'm', instructions: 'a', mywwesomekey: 1 });
     expect(r.agent).toEqual({ model: 'm' });
     expect(r.dropped.map((d) => d.path)).toEqual(['instructions', 'mywwesomekey']);
+  });
+
+  it('leaves run values out of the agent without reporting them as dropped', () => {
+    const r = ok({ model: 'm', values: { topic: 'cats' } });
+    expect(r.agent).toEqual({ model: 'm' });
+    expect(r.dropped).toEqual([]);
   });
 
   it('drops a known key with the wrong type', () => {

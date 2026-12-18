@@ -6,6 +6,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import express, { type ErrorRequestHandler, type Request, type Router } from 'express';
 import { sanitizeAgent } from '../core/agent.js';
+import { RunError, runAgent, type Provider } from '../core/run.js';
+import type { Values } from '../core/inputs.js';
+import { anthropicProvider } from '../providers/anthropic.js';
 
 // the native variant canonicalizes case on macOS; fs/promises has no native realpath
 const realpath = promisify(realpathCb.native);
@@ -50,7 +53,7 @@ function newId(): string {
   return `${ts}-${randomBytes(2).toString('hex')}`;
 }
 
-export function createApi(token: string, dataDir: string): Router {
+export function createApi(token: string, dataDir: string, provider: Provider = anthropicProvider()): Router {
   const runsDir = path.join(dataDir, 'runs');
   const router = express.Router();
 
@@ -135,7 +138,7 @@ export function createApi(token: string, dataDir: string): Router {
     res.json({ id: await createFolder(text), text });
   });
 
-  router.post('/agent/save', async (req, res) => {
+  async function saveAgent(req: Request) {
     const id = field(req, 'id');
     const text = textField(req);
     if (!ID_PATTERN.test(id)) throw new HttpError(400, 'invalid id');
@@ -152,7 +155,23 @@ export function createApi(token: string, dataDir: string): Router {
     if ('error' in result) throw new HttpError(422, result.error);
     await writeFile(path.join(dir, DRAFT), text);
     await writeFile(path.join(dir, 'agent.json'), JSON.stringify(result.agent, null, 2));
-    res.json({ dropped: result.dropped });
+    return { id, agent: result.agent, dropped: result.dropped };
+  }
+
+  router.post('/agent/save', async (req, res) => {
+    res.json({ dropped: (await saveAgent(req)).dropped });
+  });
+
+  router.post('/run', async (req, res) => {
+    const { id, agent } = await saveAgent(req);
+    const values = (req.body as { values?: unknown }).values ?? {};
+    if (typeof values !== 'object' || values === null || Array.isArray(values)) throw new HttpError(400, 'values must be an object');
+    try {
+      res.json(await runAgent({ agent, values: values as Values, id, dataDir, provider }));
+    } catch (err) {
+      if (err instanceof RunError) throw new HttpError(422, err.message);
+      throw err;
+    }
   });
 
   router.get('/agent/last', async (_req, res) => {

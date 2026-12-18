@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-const ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
 export const INPUT_TYPES = ['string', 'text', 'number', 'boolean', 'select'] as const;
 
-const idSchema = z.string().regex(ID_PATTERN, 'must match /^[A-Za-z_][A-Za-z0-9_]*$/');
+const idSchema = z.string().regex(ID_PATTERN, 'must contain only letters, numbers, hyphens and underscores (no spaces), and not start with a number');
 const modelSchema = z.string({ error: 'model is required' }).min(1, 'model is required');
 const nameSchema = z.string().max(100);
 const textSchema = z.string();
@@ -199,6 +199,8 @@ export function sanitizeAgent(
     } else if (key === 'inputs' || key === 'steps') {
       const list = sanitizeList(value, key, key === 'inputs' ? sanitizeInput : sanitizeStep, dropped);
       if (list) agent[key] = list;
+    } else if (key === 'values') {
+      // Run input values live in the editor text only; they are never saved to agent.json and never reported as dropped.
     } else {
       dropped.push({ path: key, reason: 'unknown key' });
     }

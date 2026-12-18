@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InputDef } from '../src/core/agent.js';
-import { defaultValues, reconcileValues, validateValues } from '../src/core/inputs.js';
+import { defaultValues, reconcileValues, slugify, uniqueId, validateValues } from '../src/core/inputs.js';
 
 const inputs: InputDef[] = [
   { id: 's', type: 'string', default: 'hi' },
@@ -51,5 +51,30 @@ describe('reconcileValues', () => {
   it('keeps existing entries, adds defaults for new inputs and drops the rest', () => {
     const out = reconcileValues({ inputs: [{ id: 's', type: 'string' }, { id: 'n', type: 'number', default: 3 }] }, { s: 'mine', gone: 1 });
     expect(out).toEqual({ s: 'mine', n: 3 });
+  });
+});
+
+describe('slugify', () => {
+  it.each([
+    ['a coffee shop', 'a-coffee-shop'],
+    ['  Mixed CASE  ', 'mixed-case'],
+    ['Hello, World!!', 'hello-world'],
+    ['--a__b--', 'a-b'],
+    ['2nd place', '_2nd-place'],
+    ['café', 'caf'],
+    ['日本語', ''],
+    ['', ''],
+    ['!!!', ''],
+  ])('turns %j into %j', (name, id) => {
+    expect(slugify(name)).toBe(id);
+  });
+});
+
+describe('uniqueId', () => {
+  it('returns the id when it is free', () => {
+    expect(uniqueId('topic', ['other'])).toBe('topic');
+  });
+  it('appends the first free numeric suffix starting at 2', () => {
+    expect(uniqueId('topic', ['topic', 'topic-2'])).toBe('topic-3');
   });
 });

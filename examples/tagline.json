@@ -1,0 +1,8 @@
+{
+  "name": "tagline",
+  "model": "anthropic-sonnet-5-5",
+  "steps": [
+    { "id": "write", "prompt": "Write a one-line tagline for a coffee shop." },
+    { "id": "refine", "prompt": "Make this punchier: {{steps.write.output}}" }
+  ]
+}

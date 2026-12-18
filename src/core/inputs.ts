@@ -49,3 +49,21 @@ export function reconcileValues(agent: WithInputs, values: Values): Values {
   }
   return out;
 }
+
+/** Derives an id (matching the agent id pattern) from a display name; '' when nothing usable is left. */
+export function slugify(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return /^\d/.test(slug) ? `_${slug}` : slug;
+}
+
+/** Appends -2, -3, ... to `id` until it is not in `taken`. */
+export function uniqueId(id: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  let candidate = id;
+  for (let n = 2; used.has(candidate); n++) candidate = `${id}-${n}`;
+  return candidate;
+}

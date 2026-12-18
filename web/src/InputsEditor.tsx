@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { inputsSchema } from '../../src/core/agent';
+import { slugify, uniqueId, validateValues, type Values } from '../../src/core/inputs';
 
 type Obj = Record<string, unknown>;
 
@@ -102,14 +104,98 @@ function DefaultField({ entry, label, error, set }: { entry: Obj; label: string;
   }
 }
 
-export default function InputsEditor({ inputs, err, onChange }: { inputs: unknown; err: (path: string) => string | undefined; onChange: (inputs: Obj[]) => void }) {
+type ValueInput = { id: string; type: (typeof TYPES)[number]; options: string[] };
+
+function NumberField({ id, values, setValues, error }: { id: string; values: Values; setValues: (v: Values) => void; error?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = values[id];
+  const draftMatches =
+    draft !== null && (value === undefined ? draft.trim() === '' || !Number.isFinite(Number(draft)) : Number(draft) === value);
+  const shown = draftMatches ? draft : String(value ?? '');
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      className={fc(error)}
+      value={shown}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        const { [id]: _removed, ...rest } = values;
+        void _removed;
+        setValues(next.trim() !== '' && Number.isFinite(Number(next)) ? { ...rest, [id]: Number(next) } : rest);
+      }}
+    />
+  );
+}
+
+function Field({ input, label, error, values, setValues }: { input: ValueInput; label: string; error?: string; values: Values; setValues: (v: Values) => void }) {
+  const value = values[input.id];
+  const set = (v: string | number | boolean) => setValues({ ...values, [input.id]: v });
+  const cls = fc(error);
+  switch (input.type) {
+    case 'string':
+      return <input aria-label={label} className={cls} value={String(value ?? '')} onChange={(e) => set(e.target.value)} />;
+    case 'text':
+      return <textarea aria-label={label} className={cls} rows={3} value={String(value ?? '')} onChange={(e) => set(e.target.value)} />;
+    case 'number':
+      return <NumberField id={input.id} values={values} setValues={setValues} error={error} />;
+    case 'boolean':
+      return <input aria-label={label} type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} />;
+    case 'select':
+      return (
+        <select aria-label={label} className={cls} value={typeof value === 'string' ? value : ''} onChange={(e) => set(e.target.value)}>
+          {typeof value !== 'string' && <option value="" />}
+          {input.options.map((o) => (
+            <option key={o}>{o}</option>
+          ))}
+        </select>
+      );
+  }
+}
+
+function ValueRow({ input, label, required, message, values, setValues }: { input: ValueInput; label: string; required: boolean; message?: string; values: Values; setValues: (v: Values) => void }) {
+  const error = message !== 'required' ? message : undefined;
+  return (
+    <>
+      <label className="flex items-center gap-2">
+        <span>
+          Value {required && <span className="text-red-700">* required</span>}
+        </span>
+        <Field input={input} label={label} error={error} values={values} setValues={setValues} />
+      </label>
+      <Msg m={error} />
+    </>
+  );
+}
+
+export default function InputsEditor({
+  inputs,
+  err,
+  onChange,
+  values,
+  setValues,
+}: {
+  inputs: unknown;
+  err: (path: string) => string | undefined;
+  onChange: (inputs: Obj[]) => void;
+  values: Values;
+  setValues: (v: Values) => void;
+}) {
   if (inputs !== undefined && !Array.isArray(inputs)) {
     return <p className="text-sm text-amber-400">inputs is not an array. Fix it in the JSON tab.</p>;
   }
   const entries: Obj[] = (inputs ?? []).map((e: unknown) =>
     typeof e === 'object' && e !== null && !Array.isArray(e) ? (e as Obj) : {},
   );
+  const parsedInputs = inputsSchema.safeParse(inputs ?? []);
+  const messages = new Map(parsedInputs.success ? validateValues({ inputs: parsedInputs.data }, values).map((m) => [m.key, m.message]) : []);
   const setEntry = (i: number, changes: Obj) => onChange(entries.map((e, j) => (j === i ? merge(e, changes) : e)));
+  const otherIds = (i: number) => entries.filter((_, j) => j !== i).map((e) => str(e.id));
+  const setName = (i: number, name: string) => {
+    const slug = slugify(name);
+    setEntry(i, { label: name === '' ? undefined : name, ...(slug === '' ? {} : { id: uniqueId(slug, otherIds(i)) }) });
+  };
 
   return (
     <div className="flex flex-col gap-2 text-sm">
@@ -121,18 +207,18 @@ export default function InputsEditor({ inputs, err, onChange }: { inputs: unknow
           <div key={i} className="flex flex-col gap-2 rounded border border-gray-700 p-2">
             <div className="flex gap-2">
               <input
+                aria-label={`Input ${n} name`}
+                className={fc(err(`inputs.${i}.label`))}
+                placeholder="name"
+                value={str(entry.label)}
+                onChange={(e) => setName(i, e.target.value)}
+              />
+              <input
                 aria-label={`Input ${n} id`}
                 className={fc(err(`inputs.${i}.id`))}
                 placeholder="id"
+                disabled
                 value={str(entry.id)}
-                onChange={(e) => setEntry(i, { id: e.target.value })}
-              />
-              <input
-                aria-label={`Input ${n} label`}
-                className={fc(err(`inputs.${i}.label`))}
-                placeholder="label"
-                value={str(entry.label)}
-                onChange={(e) => setEntry(i, { label: e.target.value === '' ? undefined : e.target.value })}
               />
               <button className="rounded border border-gray-700 px-2" onClick={() => onChange(entries.filter((_, j) => j !== i))}>
                 Remove
@@ -182,10 +268,20 @@ export default function InputsEditor({ inputs, err, onChange }: { inputs: unknow
               </label>
             )}
             <Msg m={err(`inputs.${i}.default`)} />
+            {str(entry.id) !== '' && TYPES.includes(entry.type as (typeof TYPES)[number]) && (
+              <ValueRow
+                input={{ id: str(entry.id), type: entry.type as ValueInput['type'], options }}
+                label={`Input ${n} value`}
+                required={entry.required === true}
+                message={messages.get(str(entry.id))}
+                values={values}
+                setValues={setValues}
+              />
+            )}
           </div>
         );
       })}
-      <button className="self-start rounded border border-gray-700 px-2 py-1" onClick={() => onChange([...entries, { id: '', type: 'string' }])}>
+      <button className="self-start rounded border border-gray-700 px-2 py-1" onClick={() => onChange([...entries, { id: uniqueId(slugify('New input'), entries.map((e) => str(e.id))), label: 'New input', type: 'string' }])}>
         Add input
       </button>
     </div>

@@ -344,3 +344,40 @@ describe('errors and routing', () => {
     expect((await request(app).get('/deep/route')).text).toBe('<html>fixture</html>');
   });
 });
+
+describe('POST /api/run', () => {
+  const agentText = JSON.stringify({
+    model: 'anthropic-sonnet-5-5',
+    inputs: [{ id: 'topic', type: 'string', required: true }],
+    steps: [
+      { id: 'write', prompt: 'Write about {{topic}}' },
+      { id: 'refine', prompt: 'Improve: {{steps.write.output}}' },
+    ],
+  });
+  const fake = async (_m: unknown, prompt: string) => ({ requestPayload: { prompt }, text: `out(${prompt})`, inputTokens: 1, outputTokens: 2 });
+
+  const draft = async () => (await post('/api/agent/draft', { text: agentText })).body.id as string;
+
+  it('saves agent.json, runs the steps with the injected provider, writes result.json and returns it', async () => {
+    app = createServer(path.join(root, 'web'), TOKEN, dataDir, fake);
+    const id = await draft();
+    const res = await post('/api/run', { id, text: agentText, values: { topic: 'cats' } });
+    expect(res.status).toBe(200);
+    expect(res.body.steps.map((s: { output: string }) => s.output)).toEqual(['out(Write about cats)', 'out(Improve: out(Write about cats))']);
+    expect(JSON.parse(read(id, 'result.json'))).toEqual(res.body);
+    expect(JSON.parse(read(id, 'agent.json')).model).toBe('anthropic-sonnet-5-5');
+  });
+
+  it('returns 401 without a token', async () => {
+    const res = await request(app).post('/api/run').send({});
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 422 when a required input is missing', async () => {
+    app = createServer(path.join(root, 'web'), TOKEN, dataDir, fake);
+    const id = await draft();
+    const res = await post('/api/run', { id, text: agentText, values: {} });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toMatch(/topic: required/);
+  });
+});

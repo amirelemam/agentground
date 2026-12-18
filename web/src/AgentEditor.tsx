@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MODELS, PROVIDER_NAMES, type Provider } from '../../src/core/models';
 import InputsEditor from './InputsEditor';
+import type { Values } from '../../src/core/inputs';
 
 type Obj = Record<string, unknown>;
 
@@ -27,11 +28,15 @@ export default function AgentEditor({
   onChange,
   generic,
   issues,
+  values,
+  setValues,
 }: {
   text: string;
   onChange: (text: string) => void;
   generic: boolean;
   issues: Issue[];
+  values: Values;
+  setValues: (v: Values) => void;
 }) {
   const [tab, setTab] = useState<'form' | 'json'>('form');
   const obj = parseObject(text);
@@ -169,7 +174,7 @@ export default function AgentEditor({
               </>
             )}
           </div>
-          <InputsEditor inputs={obj?.inputs} err={err} onChange={(inputs) => update({ inputs })} />
+          <InputsEditor inputs={obj?.inputs} err={err} onChange={(inputs) => update({ inputs })} values={values} setValues={setValues} />
         </div>
       )}
       {listed.length > 0 && (
